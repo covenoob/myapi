@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
+  ChevronDown,
   Download,
   Globe,
   Plus,
@@ -90,10 +91,8 @@ function normalizeWorkspace(ws: Workspace): Workspace {
 function applyTheme(settings: GlobalSettings) {
   const root = document.documentElement;
   root.style.setProperty("--code-font-size", `${settings.fontSize || 12}px`);
-  let resolved: "dark" | "light" = "dark";
-  if (settings.theme === "light") {
-    resolved = "light";
-  } else if (settings.theme === "system") {
+  let resolved: string = settings.theme || "dark";
+  if (resolved === "system") {
     resolved = window.matchMedia("(prefers-color-scheme: light)").matches
       ? "light"
       : "dark";
@@ -115,6 +114,7 @@ export function App() {
   const [folderAuthDraft, setFolderAuthDraft] = useState<AuthConfig>(
     createEmptyAuth("none")
   );
+  const [showTabMenu, setShowTabMenu] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const [splitRatio, setSplitRatio] = useState<number>(() => {
@@ -127,6 +127,8 @@ export function App() {
   });
 
   const mainRef = useRef<HTMLDivElement | null>(null);
+  const tabStripRef = useRef<HTMLDivElement | null>(null);
+  const tabMenuRef = useRef<HTMLDivElement | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -171,6 +173,25 @@ export function App() {
       return () => mq.removeEventListener("change", handler);
     }
   }, [workspace?.settings]);
+
+  useEffect(() => {
+    if (!activeTabId || !tabStripRef.current) return;
+    const el = tabStripRef.current.querySelector(
+      `[data-tab-id="${activeTabId}"]`
+    ) as HTMLElement | null;
+    el?.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+  }, [activeTabId]);
+
+  useEffect(() => {
+    if (!showTabMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (tabMenuRef.current && !tabMenuRef.current.contains(e.target as Node)) {
+        setShowTabMenu(false);
+      }
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [showTabMenu]);
 
   const activeTab = tabs.find((t) => t.tabId === activeTabId) || null;
   const activeEnv: Environment | undefined = workspace?.environments.find(
@@ -522,14 +543,31 @@ export function App() {
       {/* Top Toolbar */}
       <header className="flex h-11 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900 px-3">
         <div className="flex items-center gap-2">
-          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-sky-600 text-[11px] font-bold text-white">
-            M
-          </div>
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 64 64"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            className="shrink-0 drop-shadow-sm"
+            aria-label="MyAPI"
+          >
+            <defs>
+              <linearGradient id="myapiGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#2563EB" />
+                <stop offset="100%" stopColor="#6366F1" />
+              </linearGradient>
+            </defs>
+            <rect width="64" height="64" rx="15" fill="url(#myapiGrad)" />
+            <path d="M22 22L13 32L22 42" stroke="#FFFFFF" strokeWidth="5.2" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M42 22L51 32L42 42" stroke="#FFFFFF" strokeWidth="5.2" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M35.5 18L28.5 46" stroke="#FFFFFF" strokeWidth="5" strokeLinecap="round" />
+          </svg>
           <span className="text-sm font-semibold tracking-tight text-slate-100">
             MyAPI
           </span>
           <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
-            v0.2.0
+            v0.2.1
           </span>
         </div>
 
@@ -650,48 +688,154 @@ export function App() {
         />
 
         <main className="flex flex-1 min-w-0 flex-col">
-          {/* Multi-Tab Bar */}
-          <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-slate-800 bg-slate-900/60 px-1.5">
-            {tabs.map((t) => {
-              const active = t.tabId === activeTabId;
-              return (
-                <div
-                  key={t.tabId}
-                  onClick={() => setActiveTabId(t.tabId)}
-                  className={`group flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-t-md border px-2.5 text-xs transition ${
-                    active
-                      ? "border-slate-800 border-b-transparent bg-slate-950 text-slate-100"
-                      : "border-transparent text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
-                  }`}
-                >
-                  <span
-                    className={`font-mono text-[10px] font-bold ${METHOD_COLOR[t.draft.method]}`}
-                  >
-                    {t.draft.method}
-                  </span>
-                  <span className="truncate">{t.draft.name || "未命名"}</span>
-                  {t.dirty && (
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
-                  )}
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleCloseTab(t.tabId);
-                    }}
-                    className="ml-0.5 rounded p-0.5 text-slate-500 opacity-60 hover:bg-slate-800 hover:text-slate-100 group-hover:opacity-100"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-              );
-            })}
-            <button
-              onClick={() => handleCreateRequest()}
-              title="新建标签页接口"
-              className="ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-sky-400"
+          {/* Multi-Tab Bar with pinned controls & overflow menu */}
+          <div className="flex h-9 shrink-0 items-center border-b border-slate-800 bg-slate-900/60">
+            <div
+              ref={tabStripRef}
+              onWheel={(e) => {
+                if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                  e.currentTarget.scrollLeft += e.deltaY;
+                }
+              }}
+              className="no-scrollbar flex h-full flex-1 items-end gap-0.5 overflow-x-auto px-1.5"
             >
-              <Plus className="h-3.5 w-3.5" />
-            </button>
+              {tabs.map((t) => {
+                const active = t.tabId === activeTabId;
+                return (
+                  <div
+                    key={t.tabId}
+                    data-tab-id={t.tabId}
+                    onClick={() => setActiveTabId(t.tabId)}
+                    title={`${t.draft.method} ${t.draft.name || t.draft.url}`}
+                    className={`group flex h-8 max-w-[190px] min-w-[110px] shrink-0 cursor-pointer items-center gap-1.5 rounded-t-md border px-2.5 text-xs transition ${
+                      active
+                        ? "border-slate-800 border-b-slate-950 bg-slate-950 font-medium text-slate-100"
+                        : "border-transparent text-slate-400 hover:bg-slate-800/60 hover:text-slate-100"
+                    }`}
+                  >
+                    <span
+                      className={`shrink-0 font-mono text-[10px] font-bold ${METHOD_COLOR[t.draft.method]}`}
+                    >
+                      {t.draft.method}
+                    </span>
+                    <span className="flex-1 truncate">
+                      {t.draft.name || "未命名"}
+                    </span>
+                    {t.dirty && (
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
+                    )}
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCloseTab(t.tabId);
+                      }}
+                      className="shrink-0 rounded p-0.5 text-slate-500 opacity-60 hover:bg-slate-800 hover:text-slate-100 group-hover:opacity-100"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Pinned right controls: New Tab + Overflow List */}
+            <div className="relative flex h-full shrink-0 items-center gap-0.5 border-l border-slate-800 bg-slate-900/60 px-1.5" ref={tabMenuRef}>
+              <button
+                onClick={() => handleCreateRequest()}
+                title="新建标签页接口"
+                className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-sky-400"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                onClick={() => setShowTabMenu((v) => !v)}
+                title={`全部标签页 (${tabs.length})`}
+                className="inline-flex h-6 items-center gap-0.5 rounded px-1 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              >
+                {tabs.length > 0 && (
+                  <span className="font-mono text-[10px]">{tabs.length}</span>
+                )}
+                <ChevronDown className="h-3 w-3" />
+              </button>
+
+              {showTabMenu && (
+                <div className="absolute right-1.5 top-full z-40 mt-1 w-64 overflow-hidden rounded-lg border border-slate-800 bg-slate-900 shadow-xl">
+                  <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2 text-[11px] text-slate-400">
+                    <span>已打开标签 ({tabs.length})</span>
+                    <div className="flex items-center gap-2">
+                      {tabs.length > 1 && activeTabId && (
+                        <button
+                          onClick={() => {
+                            setTabs((prev) =>
+                              prev.filter((t) => t.tabId === activeTabId)
+                            );
+                            setShowTabMenu(false);
+                          }}
+                          className="text-sky-400 hover:underline"
+                        >
+                          关闭其他
+                        </button>
+                      )}
+                      {tabs.length > 0 && (
+                        <button
+                          onClick={() => {
+                            setTabs([]);
+                            setActiveTabId(null);
+                            setShowTabMenu(false);
+                          }}
+                          className="text-rose-400 hover:underline"
+                        >
+                          关闭全部
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="max-h-72 overflow-y-auto p-1">
+                    {tabs.length === 0 ? (
+                      <div className="px-3 py-4 text-center text-xs text-slate-500">
+                        暂无打开的标签页
+                      </div>
+                    ) : (
+                      tabs.map((t) => (
+                        <div
+                          key={t.tabId}
+                          onClick={() => {
+                            setActiveTabId(t.tabId);
+                            setShowTabMenu(false);
+                          }}
+                          className={`group flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs ${
+                            t.tabId === activeTabId
+                              ? "bg-sky-500/15 text-sky-400"
+                              : "text-slate-200 hover:bg-slate-800"
+                          }`}
+                        >
+                          <span
+                            className={`w-10 shrink-0 font-mono text-[10px] font-bold ${METHOD_COLOR[t.draft.method]}`}
+                          >
+                            {t.draft.method}
+                          </span>
+                          <span className="flex-1 truncate">
+                            {t.draft.name || "未命名"}
+                          </span>
+                          {t.dirty && (
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
+                          )}
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleCloseTab(t.tabId);
+                            }}
+                            className="rounded p-0.5 text-slate-500 hover:bg-slate-700 hover:text-slate-100"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {activeTab ? (

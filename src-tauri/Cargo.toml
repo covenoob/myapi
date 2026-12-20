@@ -1,6 +1,6 @@
 [package]
 name = "myapi"
-version = "0.2.0"
+version = "0.2.1"
 description = "Lightweight local-first API debugging tool"
 authors = ["covenoob"]
 edition = "2021"

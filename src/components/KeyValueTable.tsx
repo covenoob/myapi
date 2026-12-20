@@ -30,10 +30,10 @@ export const KeyValueTable: React.FC<Props> = ({
   return (
     <div className="space-y-1.5">
       {items.length > 0 && (
-        <div className="grid grid-cols-[28px_1fr_1fr_32px] gap-2 px-1 text-[11px] font-medium uppercase tracking-wider text-slate-500">
+        <div className="grid grid-cols-[28px_1fr_1fr_32px] gap-2 px-1 text-[11px] font-medium tracking-wider text-slate-500">
           <div />
-          <div>{keyPlaceholder}</div>
-          <div>{valuePlaceholder}</div>
+          <div className="truncate whitespace-nowrap">{keyPlaceholder}</div>
+          <div className="truncate whitespace-nowrap">{valuePlaceholder}</div>
           <div />
         </div>
       )}

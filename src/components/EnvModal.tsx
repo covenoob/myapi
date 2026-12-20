@@ -118,8 +118,8 @@ export const EnvModal: React.FC<Props> = ({
                 <KeyValueTable
                   items={selected.variables}
                   onChange={(variables) => updateSelected({ variables })}
-                  keyPlaceholder="变量名（如 baseUrl）"
-                  valuePlaceholder="变量值（如 https://api.example.com）"
+                  keyPlaceholder="变量名"
+                  valuePlaceholder="变量值"
                 />
               </div>
             ) : (

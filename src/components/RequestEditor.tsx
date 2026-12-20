@@ -578,102 +578,123 @@ export const RequestEditor: React.FC<Props> = ({
             <div className="text-[11px] text-slate-500">
               发送请求后自动执行以下断言，结果将显示在响应区 Tests 标签中。
             </div>
-            {request.tests.map((rule) => (
-              <div
-                key={rule.id}
-                className="grid grid-cols-[24px_110px_1fr_90px_1fr_30px] items-center gap-2"
-              >
-                <input
-                  type="checkbox"
-                  checked={rule.enabled}
-                  onChange={(e) =>
-                    updateTestRule(rule.id, { enabled: e.target.checked })
-                  }
-                  className="h-3.5 w-3.5 accent-sky-500"
-                />
-                <select
-                  value={rule.target}
-                  onChange={(e) =>
-                    updateTestRule(rule.id, {
-                      target: e.target.value as TestTarget,
-                    })
-                  }
-                  className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-sky-500"
+            {request.tests.map((rule) => {
+              const isJsonPath = rule.target === "jsonPath";
+              return (
+                <div
+                  key={rule.id}
+                  className={`grid items-center gap-2 ${
+                    isJsonPath
+                      ? "grid-cols-[24px_112px_1fr_84px_1fr_30px]"
+                      : "grid-cols-[24px_124px_88px_1fr_30px]"
+                  }`}
                 >
-                  <option value="status" className="bg-slate-900">
-                    Status Code
-                  </option>
-                  <option value="duration" className="bg-slate-900">
-                    耗时 (ms)
-                  </option>
-                  <option value="body" className="bg-slate-900">
-                    Body 文本
-                  </option>
-                  <option value="jsonPath" className="bg-slate-900">
-                    JSON 路径
-                  </option>
-                </select>
-                <input
-                  type="text"
-                  disabled={rule.target !== "jsonPath"}
-                  value={rule.property}
-                  placeholder={rule.target === "jsonPath" ? "例如 $.code 或 $.data[0].id" : "-"}
-                  onChange={(e) =>
-                    updateTestRule(rule.id, { property: e.target.value })
-                  }
-                  className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-slate-100 outline-none focus:border-sky-500 disabled:opacity-40"
-                />
-                <select
-                  value={rule.operator}
-                  onChange={(e) =>
-                    updateTestRule(rule.id, {
-                      operator: e.target.value as TestOperator,
-                    })
-                  }
-                  className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-sky-500"
-                >
-                  <option value="eq" className="bg-slate-900">
-                    ==
-                  </option>
-                  <option value="neq" className="bg-slate-900">
-                    !=
-                  </option>
-                  <option value="gt" className="bg-slate-900">
-                    &gt;
-                  </option>
-                  <option value="lt" className="bg-slate-900">
-                    &lt;
-                  </option>
-                  <option value="contains" className="bg-slate-900">
-                    包含
-                  </option>
-                  <option value="exists" className="bg-slate-900">
-                    存在
-                  </option>
-                </select>
-                <input
-                  type="text"
-                  disabled={rule.operator === "exists"}
-                  value={rule.expected}
-                  placeholder="期望值"
-                  onChange={(e) =>
-                    updateTestRule(rule.id, { expected: e.target.value })
-                  }
-                  className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-slate-100 outline-none focus:border-sky-500 disabled:opacity-40"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    patch({
-                      tests: request.tests.filter((t) => t.id !== rule.id),
-                    })
-                  }
-                  className="flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-800 hover:text-rose-400"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
+                  <input
+                    type="checkbox"
+                    checked={rule.enabled}
+                    onChange={(e) =>
+                      updateTestRule(rule.id, { enabled: e.target.checked })
+                    }
+                    className="h-3.5 w-3.5 accent-sky-500"
+                  />
+                  <select
+                    value={rule.target}
+                    onChange={(e) => {
+                      const nextTarget = e.target.value as TestTarget;
+                      const patchRule: Partial<TestRule> = { target: nextTarget };
+                      if (nextTarget === "duration") {
+                        patchRule.operator = "lt";
+                        patchRule.expected = "500";
+                      } else if (nextTarget === "status") {
+                        patchRule.operator = "eq";
+                        patchRule.expected = "200";
+                      }
+                      updateTestRule(rule.id, patchRule);
+                    }}
+                    className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-sky-500"
+                  >
+                    <option value="status" className="bg-slate-900">
+                      Status Code
+                    </option>
+                    <option value="duration" className="bg-slate-900">
+                      耗时 (ms)
+                    </option>
+                    <option value="body" className="bg-slate-900">
+                      Body 文本
+                    </option>
+                    <option value="jsonPath" className="bg-slate-900">
+                      JSON 路径
+                    </option>
+                  </select>
+                  {isJsonPath && (
+                    <input
+                      type="text"
+                      value={rule.property}
+                      placeholder="例如 $.code 或 $.data[0].id"
+                      onChange={(e) =>
+                        updateTestRule(rule.id, { property: e.target.value })
+                      }
+                      className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-slate-100 outline-none focus:border-sky-500"
+                    />
+                  )}
+                  <select
+                    value={rule.operator}
+                    onChange={(e) =>
+                      updateTestRule(rule.id, {
+                        operator: e.target.value as TestOperator,
+                      })
+                    }
+                    className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1.5 text-slate-100 outline-none focus:border-sky-500"
+                  >
+                    <option value="eq" className="bg-slate-900">
+                      ==
+                    </option>
+                    <option value="neq" className="bg-slate-900">
+                      !=
+                    </option>
+                    <option value="gt" className="bg-slate-900">
+                      &gt;
+                    </option>
+                    <option value="lt" className="bg-slate-900">
+                      &lt;
+                    </option>
+                    <option value="contains" className="bg-slate-900">
+                      包含
+                    </option>
+                    <option value="exists" className="bg-slate-900">
+                      存在
+                    </option>
+                  </select>
+                  <input
+                    type="text"
+                    disabled={rule.operator === "exists"}
+                    value={rule.expected}
+                    placeholder={
+                      rule.target === "duration"
+                        ? "例如 500 (ms)"
+                        : rule.target === "status"
+                          ? "例如 200"
+                          : "期望值"
+                    }
+                    onChange={(e) =>
+                      updateTestRule(rule.id, { expected: e.target.value })
+                    }
+                    className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-slate-100 outline-none focus:border-sky-500 disabled:opacity-40"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patch({
+                        tests: request.tests.filter((t) => t.id !== rule.id),
+                      })
+                    }
+                    className="flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-800 hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
             <button
               type="button"
               onClick={() =>

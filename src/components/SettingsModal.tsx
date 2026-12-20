@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Copy, Monitor, Moon, Sun, X } from "lucide-react";
+import { Check, Copy, Monitor, X } from "lucide-react";
 import { GlobalSettings, ThemeMode } from "../types";
 
 interface Props {
@@ -8,6 +8,22 @@ interface Props {
   onSave: (next: GlobalSettings) => void;
   onClose: () => void;
 }
+
+const THEME_OPTIONS: {
+  id: ThemeMode;
+  label: string;
+  desc: string;
+  swatch: string;
+}[] = [
+  { id: "dark", label: "深邃暗夜", desc: "默认 Slate", swatch: "linear-gradient(135deg,#0f172a,#1e293b)" },
+  { id: "light", label: "纯净浅色", desc: "明亮清晰", swatch: "linear-gradient(135deg,#f8fafc,#e2e8f0)" },
+  { id: "system", label: "跟随系统", desc: "自动切换", swatch: "linear-gradient(135deg,#0f172a 50%,#f8fafc 50%)" },
+  { id: "solarized", label: "暖纸护眼", desc: "柔和米黄", swatch: "linear-gradient(135deg,#fdf6e3,#eee8d5)" },
+  { id: "ocean", label: "深海青蓝", desc: "冷调青暗", swatch: "linear-gradient(135deg,#061822,#0f3042)" },
+  { id: "dracula", label: "Dracula 紫", desc: "经典紫夜", swatch: "linear-gradient(135deg,#1e1f29,#44475a)" },
+  { id: "nord", label: "Nord 极光", desc: "冰灰蓝调", swatch: "linear-gradient(135deg,#242933,#434c5e)" },
+  { id: "monokai", label: "Monokai 黑", desc: "暖调碳黑", swatch: "linear-gradient(135deg,#1e1f1c,#3e3d32)" },
+];
 
 export const SettingsModal: React.FC<Props> = ({ settings, onSave, onClose }) => {
   const [draft, setDraft] = useState<GlobalSettings>(settings);
@@ -30,15 +46,9 @@ export const SettingsModal: React.FC<Props> = ({ settings, onSave, onClose }) =>
     }
   };
 
-  const themeOptions: { id: ThemeMode; label: string; icon: React.ReactNode }[] = [
-    { id: "dark", label: "深色", icon: <Moon className="h-3.5 w-3.5" /> },
-    { id: "light", label: "浅色", icon: <Sun className="h-3.5 w-3.5" /> },
-    { id: "system", label: "跟随系统", icon: <Monitor className="h-3.5 w-3.5" /> },
-  ];
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="flex w-full max-w-lg flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-2xl">
+      <div className="flex w-full max-w-xl flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
           <h2 className="text-sm font-semibold text-slate-100">全局设置</h2>
           <button
@@ -49,23 +59,39 @@ export const SettingsModal: React.FC<Props> = ({ settings, onSave, onClose }) =>
           </button>
         </div>
 
-        <div className="space-y-5 p-4 text-xs text-slate-300">
+        <div className="max-h-[70vh] space-y-5 overflow-y-auto p-4 text-xs text-slate-300">
           {/* Theme */}
           <div className="space-y-2">
-            <div className="font-medium text-slate-200">外观主题</div>
-            <div className="grid grid-cols-3 gap-2">
-              {themeOptions.map((opt) => (
+            <div className="font-medium text-slate-200">外观主题（8 款）</div>
+            <div className="grid grid-cols-4 gap-2">
+              {THEME_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
                   onClick={() => setDraft({ ...draft, theme: opt.id })}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                  className={`flex flex-col items-start gap-1.5 rounded-lg border p-2 text-left transition ${
                     draft.theme === opt.id
-                      ? "border-sky-500 bg-sky-500/15 text-sky-400"
-                      : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
+                      ? "border-sky-500 bg-sky-500/15 ring-1 ring-sky-500/40"
+                      : "border-slate-800 bg-slate-950 hover:border-slate-700"
                   }`}
                 >
-                  {opt.icon}
-                  {opt.label}
+                  <div className="flex w-full items-center justify-between">
+                    <span
+                      className="h-4 w-7 rounded border border-slate-700/60"
+                      style={{ background: opt.swatch }}
+                    />
+                    {opt.id === "system" && (
+                      <Monitor className="h-3 w-3 text-slate-400" />
+                    )}
+                    {draft.theme === opt.id && (
+                      <Check className="h-3 w-3 text-sky-400" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-100">
+                      {opt.label}
+                    </div>
+                    <div className="text-[10px] text-slate-500">{opt.desc}</div>
+                  </div>
                 </button>
               ))}
             </div>

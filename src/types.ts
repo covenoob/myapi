@@ -17,7 +17,15 @@ export type BodyType =
 
 export type AuthType = "none" | "inherit" | "apikey" | "bearer" | "basic";
 
-export type ThemeMode = "dark" | "light" | "system";
+export type ThemeMode =
+  | "dark"
+  | "light"
+  | "system"
+  | "solarized"
+  | "ocean"
+  | "dracula"
+  | "nord"
+  | "monokai";
 
 export interface KeyValue {
   id: string;
