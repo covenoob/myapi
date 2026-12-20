@@ -5,7 +5,10 @@ use chrono::Utc;
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
-use crate::models::{ApiRequest, AuthConfig, Environment, Folder, KeyValue, RequestSettings, Workspace};
+use crate::models::{
+    ApiRequest, AuthConfig, Environment, Folder, GlobalSettings, KeyValue, RequestSettings,
+    Workspace,
+};
 
 pub fn workspace_file_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
@@ -24,6 +27,7 @@ pub fn default_workspace() -> Workspace {
     Workspace {
         version: 1,
         active_env_id: Some(env_id.clone()),
+        settings: GlobalSettings::default(),
         environments: vec![Environment {
             id: env_id,
             name: "默认环境".to_string(),
@@ -38,6 +42,7 @@ pub fn default_workspace() -> Workspace {
             id: folder_id.clone(),
             name: "示例分组".to_string(),
             created_at: now.clone(),
+            auth: None,
         }],
         requests: vec![
             ApiRequest {
@@ -62,6 +67,9 @@ pub fn default_workspace() -> Workspace {
                 body_type: "none".to_string(),
                 body: String::new(),
                 form_data: vec![],
+                multipart_data: vec![],
+                binary_path: String::new(),
+                tests: vec![],
                 settings: RequestSettings::default(),
                 updated_at: now.clone(),
             },
@@ -75,8 +83,11 @@ pub fn default_workspace() -> Workspace {
                 headers: vec![],
                 auth: AuthConfig::default(),
                 body_type: "json".to_string(),
-                body: "{\n  \"name\": \"MyAPI\",\n  \"version\": \"0.1.0\"\n}".to_string(),
+                body: "{\n  \"name\": \"MyAPI\",\n  \"version\": \"0.2.0\"\n}".to_string(),
                 form_data: vec![],
+                multipart_data: vec![],
+                binary_path: String::new(),
+                tests: vec![],
                 settings: RequestSettings::default(),
                 updated_at: now,
             },

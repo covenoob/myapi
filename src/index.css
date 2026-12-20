@@ -2,6 +2,10 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --code-font-size: 12px;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -15,6 +19,10 @@ body,
   overflow: hidden;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
     "Segoe UI", Roboto, sans-serif;
+}
+
+.code-font {
+  font-size: var(--code-font-size);
 }
 
 ::-webkit-scrollbar {
@@ -31,3 +39,97 @@ body,
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.45);
 }
+
+/* Light theme semantic overrides so every component stays crisp and consistent */
+html[data-theme="light"] body,
+html[data-theme="light"] .bg-slate-950 {
+  background-color: #f8fafc !important;
+}
+html[data-theme="light"] .bg-slate-950\/60 {
+  background-color: rgba(248, 250, 252, 0.85) !important;
+}
+html[data-theme="light"] .bg-slate-900,
+html[data-theme="light"] .bg-slate-900\/90,
+html[data-theme="light"] .bg-slate-900\/60,
+html[data-theme="light"] .bg-slate-900\/40 {
+  background-color: #ffffff !important;
+}
+html[data-theme="light"] .bg-slate-800,
+html[data-theme="light"] .bg-slate-800\/70 {
+  background-color: #e2e8f0 !important;
+}
+html[data-theme="light"] .hover\:bg-slate-800:hover,
+html[data-theme="light"] .hover\:bg-slate-800\/70:hover,
+html[data-theme="light"] .hover\:bg-slate-700:hover {
+  background-color: #e2e8f0 !important;
+}
+html[data-theme="light"] .border-slate-800,
+html[data-theme="light"] .border-slate-800\/80,
+html[data-theme="light"] .border-slate-800\/70,
+html[data-theme="light"] .border-slate-800\/50 {
+  border-color: #e2e8f0 !important;
+}
+html[data-theme="light"] .border-slate-700 {
+  border-color: #cbd5e1 !important;
+}
+html[data-theme="light"] .text-white,
+html[data-theme="light"] .text-slate-100 {
+  color: #0f172a !important;
+}
+html[data-theme="light"] .text-slate-200 {
+  color: #1e293b !important;
+}
+html[data-theme="light"] .text-slate-300 {
+  color: #334155 !important;
+}
+html[data-theme="light"] .text-slate-400 {
+  color: #64748b !important;
+}
+html[data-theme="light"] .text-slate-500 {
+  color: #64748b !important;
+}
+html[data-theme="light"] .text-slate-600 {
+  color: #94a3b8 !important;
+}
+html[data-theme="light"] .placeholder-slate-500::placeholder,
+html[data-theme="light"] .placeholder\:text-slate-600::placeholder {
+  color: #94a3b8 !important;
+}
+html[data-theme="light"] .text-emerald-400 {
+  color: #059669 !important;
+}
+html[data-theme="light"] .text-amber-400 {
+  color: #d97706 !important;
+}
+html[data-theme="light"] .text-sky-400,
+html[data-theme="light"] .text-sky-300 {
+  color: #0284c7 !important;
+}
+html[data-theme="light"] .text-violet-400 {
+  color: #7c3aed !important;
+}
+html[data-theme="light"] .text-rose-400,
+html[data-theme="light"] .text-rose-300 {
+  color: #e11d48 !important;
+}
+html[data-theme="light"] .bg-sky-600 {
+  background-color: #0284c7 !important;
+  color: #ffffff !important;
+}
+html[data-theme="light"] .bg-sky-600 * {
+  color: #ffffff !important;
+}
+html[data-theme="light"] .bg-black\/60 {
+  background-color: rgba(15, 23, 42, 0.35) !important;
+}
+html[data-theme="light"] .json-key { color: #0369a1; }
+html[data-theme="light"] .json-string { color: #047857; }
+html[data-theme="light"] .json-number { color: #b45309; }
+html[data-theme="light"] .json-boolean { color: #7c3aed; }
+html[data-theme="light"] .json-null { color: #e11d48; }
+
+.json-key { color: #7dd3fc; }
+.json-string { color: #6ee7b7; }
+.json-number { color: #fcd34d; }
+.json-boolean { color: #c4b5fd; }
+.json-null { color: #fda4af; }

@@ -52,7 +52,15 @@ export function parseCurl(input: string, folderId: string): ApiRequest {
   const headers: KeyValue[] = [];
   const dataParts: string[] = [];
   let ignoreSsl = false;
-  let auth = { type: "none" as "none" | "bearer" | "basic", token: "", username: "", password: "" };
+  let auth = {
+    type: "none" as "none" | "bearer" | "basic",
+    token: "",
+    username: "",
+    password: "",
+    apiKey: "",
+    apiValue: "",
+    addTo: "header" as "header" | "query",
+  };
 
   for (; idx < tokens.length; idx++) {
     const t = tokens[idx];
@@ -66,7 +74,15 @@ export function parseCurl(input: string, folderId: string): ApiRequest {
         const key = raw.slice(0, colon).trim();
         const value = raw.slice(colon + 1).trim();
         if (key.toLowerCase() === "authorization" && value.toLowerCase().startsWith("bearer ")) {
-          auth = { type: "bearer", token: value.slice(7).trim(), username: "", password: "" };
+          auth = {
+            type: "bearer",
+            token: value.slice(7).trim(),
+            username: "",
+            password: "",
+            apiKey: "",
+            apiValue: "",
+            addTo: "header",
+          };
         } else {
           headers.push({ id: uid(), key, value, enabled: true });
         }
@@ -89,6 +105,9 @@ export function parseCurl(input: string, folderId: string): ApiRequest {
         token: "",
         username: colon >= 0 ? raw.slice(0, colon) : raw,
         password: colon >= 0 ? raw.slice(colon + 1) : "",
+        apiKey: "",
+        apiValue: "",
+        addTo: "header",
       };
     } else if (t === "-k" || t === "--insecure") {
       ignoreSsl = true;
@@ -164,6 +183,9 @@ export function parseCurl(input: string, folderId: string): ApiRequest {
     bodyType,
     body,
     formData,
+    multipartData: [],
+    binaryPath: "",
+    tests: [],
     settings: {
       timeoutMs: 30000,
       ignoreSsl,

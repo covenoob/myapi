@@ -1,36 +1,132 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { Download, Globe, Terminal, Upload } from "lucide-react";
+import {
+  Download,
+  Globe,
+  Plus,
+  Settings,
+  Terminal,
+  Upload,
+  X,
+} from "lucide-react";
 import {
   ApiRequest,
+  AuthConfig,
+  createEmptyAuth,
   createNewRequest,
+  DEFAULT_GLOBAL_SETTINGS,
   Environment,
   Folder,
+  GlobalSettings,
   HistoryItem,
   HttpResponseOutput,
+  METHOD_COLOR,
+  TestResult,
   uid,
   Workspace,
 } from "./types";
+import { evaluateTests } from "./utils/tests";
+import { AuthEditor } from "./components/AuthEditor";
+import { CodeSnippetModal } from "./components/CodeSnippetModal";
 import { CurlImportModal } from "./components/CurlImportModal";
 import { EnvModal } from "./components/EnvModal";
 import { RequestEditor } from "./components/RequestEditor";
 import { ResponseViewer } from "./components/ResponseViewer";
+import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
+
+interface OpenTab {
+  tabId: string;
+  requestId: string | null;
+  draft: ApiRequest;
+  dirty: boolean;
+  response: HttpResponseOutput | null;
+  error: string | null;
+  testResults: TestResult[];
+}
+
+function normalizeRequest(r: Partial<ApiRequest> & Pick<ApiRequest, "id" | "folderId" | "name" | "method" | "url">): ApiRequest {
+  return {
+    id: r.id,
+    folderId: r.folderId,
+    name: r.name,
+    method: r.method,
+    url: r.url,
+    params: r.params ?? [],
+    headers: r.headers ?? [],
+    auth: { ...createEmptyAuth("none"), ...(r.auth ?? {}) },
+    bodyType: r.bodyType ?? "none",
+    body: r.body ?? "",
+    formData: r.formData ?? [],
+    multipartData: r.multipartData ?? [],
+    binaryPath: r.binaryPath ?? "",
+    tests: r.tests ?? [],
+    settings: {
+      timeoutMs: r.settings?.timeoutMs ?? 30000,
+      ignoreSsl: r.settings?.ignoreSsl ?? false,
+      followRedirects: r.settings?.followRedirects ?? true,
+    },
+    updatedAt: r.updatedAt ?? new Date().toISOString(),
+  };
+}
+
+function normalizeWorkspace(ws: Workspace): Workspace {
+  return {
+    ...ws,
+    settings: { ...DEFAULT_GLOBAL_SETTINGS, ...(ws.settings ?? {}) },
+    folders: (ws.folders ?? []).map((f) => ({
+      ...f,
+      auth: f.auth ? { ...createEmptyAuth("none"), ...f.auth } : null,
+    })),
+    requests: (ws.requests ?? []).map(normalizeRequest),
+    history: (ws.history ?? []).map((h) => ({
+      ...h,
+      request: normalizeRequest(h.request),
+    })),
+  };
+}
+
+function applyTheme(settings: GlobalSettings) {
+  const root = document.documentElement;
+  root.style.setProperty("--code-font-size", `${settings.fontSize || 12}px`);
+  let resolved: "dark" | "light" = "dark";
+  if (settings.theme === "light") {
+    resolved = "light";
+  } else if (settings.theme === "system") {
+    resolved = window.matchMedia("(prefers-color-scheme: light)").matches
+      ? "light"
+      : "dark";
+  }
+  root.dataset.theme = resolved;
+}
 
 export function App() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<ApiRequest | null>(null);
-  const [dirty, setDirty] = useState(false);
-
-  const [response, setResponse] = useState<HttpResponseOutput | null>(null);
-  const [reqError, setReqError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const [tabs, setTabs] = useState<OpenTab[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const [sendingTabId, setSendingTabId] = useState<string | null>(null);
 
   const [showEnvModal, setShowEnvModal] = useState(false);
   const [showCurlModal, setShowCurlModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showSnippetModal, setShowSnippetModal] = useState(false);
+  const [editingFolderAuth, setEditingFolderAuth] = useState<Folder | null>(null);
+  const [folderAuthDraft, setFolderAuthDraft] = useState<AuthConfig>(
+    createEmptyAuth("none")
+  );
   const [toast, setToast] = useState<string | null>(null);
+
+  const [splitRatio, setSplitRatio] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("myapi.splitRatio"));
+    return saved >= 20 && saved <= 80 ? saved : 50;
+  });
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("myapi.sidebarWidth"));
+    return saved >= 200 && saved <= 480 ? saved : 276;
+  });
+
+  const mainRef = useRef<HTMLDivElement | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -39,91 +135,230 @@ export function App() {
 
   useEffect(() => {
     invoke<Workspace>("load_workspace")
-      .then((ws) => {
+      .then((raw) => {
+        const ws = normalizeWorkspace(raw);
         setWorkspace(ws);
+        applyTheme(ws.settings);
         if (ws.requests.length > 0) {
-          setSelectedId(ws.requests[0].id);
-          setDraft(ws.requests[0]);
+          const first = ws.requests[0];
+          const tabId = uid();
+          setTabs([
+            {
+              tabId,
+              requestId: first.id,
+              draft: JSON.parse(JSON.stringify(first)),
+              dirty: false,
+              response: null,
+              error: null,
+              testResults: [],
+            },
+          ]);
+          setActiveTabId(tabId);
         }
       })
-      .catch((e) => showToast(`加载数据失败: ${e}`));
+      .catch((err) => {
+        showToast(`加载数据失败：${String(err)}`);
+      });
   }, []);
+
+  useEffect(() => {
+    if (!workspace) return;
+    applyTheme(workspace.settings);
+    if (workspace.settings.theme === "system") {
+      const mq = window.matchMedia("(prefers-color-scheme: light)");
+      const handler = () => applyTheme(workspace.settings);
+      mq.addEventListener("change", handler);
+      return () => mq.removeEventListener("change", handler);
+    }
+  }, [workspace?.settings]);
+
+  const activeTab = tabs.find((t) => t.tabId === activeTabId) || null;
+  const activeEnv: Environment | undefined = workspace?.environments.find(
+    (e) => e.id === workspace.activeEnvId
+  );
+  const activeFolderAuth: AuthConfig | null = activeTab
+    ? workspace?.folders.find((f) => f.id === activeTab.draft.folderId)?.auth ??
+      null
+    : null;
 
   const persistWorkspace = async (next: Workspace) => {
     setWorkspace(next);
     try {
       await invoke("save_workspace", { workspace: next });
-    } catch (e) {
-      showToast(`保存失败: ${e}`);
+    } catch (err) {
+      showToast(`保存失败：${String(err)}`);
     }
   };
 
-  const activeEnv: Environment | undefined = workspace?.environments.find(
-    (e) => e.id === workspace.activeEnvId
-  );
+  const updateTab = (tabId: string, updater: (t: OpenTab) => OpenTab) => {
+    setTabs((prev) => prev.map((t) => (t.tabId === tabId ? updater(t) : t)));
+  };
 
   const handleSelectRequest = (id: string) => {
     if (!workspace) return;
+    const existingTab = tabs.find((t) => t.requestId === id);
+    if (existingTab) {
+      setActiveTabId(existingTab.tabId);
+      return;
+    }
     const found = workspace.requests.find((r) => r.id === id);
     if (!found) return;
-    setSelectedId(id);
-    setDraft(found);
-    setDirty(false);
-    setResponse(null);
-    setReqError(null);
+    const tabId = uid();
+    setTabs((prev) => [
+      ...prev,
+      {
+        tabId,
+        requestId: found.id,
+        draft: JSON.parse(JSON.stringify(found)),
+        dirty: false,
+        response: null,
+        error: null,
+        testResults: [],
+      },
+    ]);
+    setActiveTabId(tabId);
+  };
+
+  const handleCloseTab = (tabId: string) => {
+    setTabs((prev) => {
+      const idx = prev.findIndex((t) => t.tabId === tabId);
+      const next = prev.filter((t) => t.tabId !== tabId);
+      if (activeTabId === tabId) {
+        if (next.length === 0) {
+          setActiveTabId(null);
+        } else {
+          const fallback = next[Math.max(0, idx - 1)];
+          setActiveTabId(fallback.tabId);
+        }
+      }
+      return next;
+    });
   };
 
   const handleSaveCurrent = async () => {
-    if (!workspace || !draft) return;
+    if (!workspace || !activeTab) return;
+    const draft = activeTab.draft;
     const exists = workspace.requests.some((r) => r.id === draft.id);
     const nextRequests = exists
       ? workspace.requests.map((r) => (r.id === draft.id ? draft : r))
       : [...workspace.requests, draft];
     await persistWorkspace({ ...workspace, requests: nextRequests });
-    setDirty(false);
-    showToast("已保存");
+    updateTab(activeTab.tabId, (t) => ({
+      ...t,
+      requestId: draft.id,
+      dirty: false,
+    }));
+    showToast("接口已保存");
+  };
+
+  const handleSend = async () => {
+    if (!workspace || !activeTab) return;
+    const targetTabId = activeTab.tabId;
+    const req = activeTab.draft;
+    const folderAuth =
+      workspace.folders.find((f) => f.id === req.folderId)?.auth ?? null;
+
+    setSendingTabId(targetTabId);
+    updateTab(targetTabId, (t) => ({ ...t, error: null }));
+
+    try {
+      const res = await invoke<HttpResponseOutput>("send_request", {
+        request: req,
+        environment: activeEnv ?? null,
+        folderAuth,
+      });
+      const testResults = evaluateTests(req.tests || [], res);
+      updateTab(targetTabId, (t) => ({
+        ...t,
+        response: res,
+        error: null,
+        testResults,
+      }));
+
+      // Save snapshot (avoid huge base64 strings in history)
+      const snapshot: HttpResponseOutput = {
+        ...res,
+        body: res.body.length > 50_000 ? res.body.slice(0, 50_000) : res.body,
+        bodyBase64:
+          res.bodyBase64 && res.bodyBase64.length <= 200_000
+            ? res.bodyBase64
+            : null,
+      };
+      const entry: HistoryItem = {
+        id: uid(),
+        request: JSON.parse(JSON.stringify(req)),
+        status: res.status,
+        durationMs: res.durationMs,
+        sentAt: new Date().toISOString(),
+        response: snapshot,
+      };
+      const nextHistory = [entry, ...workspace.history].slice(0, 50);
+      await persistWorkspace({ ...workspace, history: nextHistory });
+    } catch (err) {
+      updateTab(targetTabId, (t) => ({
+        ...t,
+        response: null,
+        testResults: [],
+        error: String(err),
+      }));
+    } finally {
+      setSendingTabId(null);
+    }
   };
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         handleSaveCurrent();
       } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         e.preventDefault();
-        if (draft && !sending) handleSend();
+        if (!sendingTabId) handleSend();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "w") {
+        if (activeTabId) {
+          e.preventDefault();
+          handleCloseTab(activeTabId);
+        }
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   });
 
-  const handleSend = async () => {
-    if (!workspace || !draft) return;
-    setSending(true);
-    setReqError(null);
-    try {
-      const resp = await invoke<HttpResponseOutput>("send_request", {
-        request: draft,
-        environment: activeEnv || null,
-      });
-      setResponse(resp);
+  const handleStartVerticalResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const container = mainRef.current;
+    if (!container) return;
+    const onMove = (ev: MouseEvent) => {
+      const rect = container.getBoundingClientRect();
+      const pct = ((ev.clientY - rect.top) / rect.height) * 100;
+      const clamped = Math.max(20, Math.min(80, pct));
+      setSplitRatio(clamped);
+      localStorage.setItem("myapi.splitRatio", String(Math.round(clamped)));
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
 
-      const historyItem: HistoryItem = {
-        id: uid(),
-        request: JSON.parse(JSON.stringify(draft)),
-        status: resp.status,
-        durationMs: resp.durationMs,
-        sentAt: new Date().toISOString(),
-      };
-      const nextHistory = [historyItem, ...workspace.history].slice(0, 50);
-      await persistWorkspace({ ...workspace, history: nextHistory });
-    } catch (e) {
-      setResponse(null);
-      setReqError(String(e));
-    } finally {
-      setSending(false);
-    }
+  const handleStartSidebarResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = sidebarWidth;
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.max(200, Math.min(480, startW + (ev.clientX - startX)));
+      setSidebarWidth(next);
+      localStorage.setItem("myapi.sidebarWidth", String(Math.round(next)));
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
   };
 
   const handleCreateFolder = async (name: string) => {
@@ -132,6 +367,7 @@ export function App() {
       id: uid(),
       name,
       createdAt: new Date().toISOString(),
+      auth: null,
     };
     await persistWorkspace({
       ...workspace,
@@ -156,26 +392,35 @@ export function App() {
       folders: nextFolders,
       requests: nextRequests,
     });
-    if (draft && draft.folderId === id) {
-      const nextSel = nextRequests[0] || null;
-      setSelectedId(nextSel?.id || null);
-      setDraft(nextSel);
-      setDirty(false);
-    }
+    setTabs((prev) => prev.filter((t) => t.draft.folderId !== id));
   };
 
-  const handleCreateRequest = async (folderId: string) => {
+  const handleCreateRequest = async (folderId?: string) => {
     if (!workspace) return;
-    const req = createNewRequest(folderId);
+    const targetFolderId = folderId || workspace.folders[0]?.id;
+    if (!targetFolderId) {
+      showToast("请先创建一个分组");
+      return;
+    }
+    const req = createNewRequest(targetFolderId, "新建接口", workspace.settings);
     await persistWorkspace({
       ...workspace,
       requests: [...workspace.requests, req],
     });
-    setSelectedId(req.id);
-    setDraft(req);
-    setDirty(false);
-    setResponse(null);
-    setReqError(null);
+    const tabId = uid();
+    setTabs((prev) => [
+      ...prev,
+      {
+        tabId,
+        requestId: req.id,
+        draft: JSON.parse(JSON.stringify(req)),
+        dirty: false,
+        response: null,
+        error: null,
+        testResults: [],
+      },
+    ]);
+    setActiveTabId(tabId);
   };
 
   const handleDuplicateRequest = async (id: string) => {
@@ -192,54 +437,55 @@ export function App() {
       ...workspace,
       requests: [...workspace.requests, copy],
     });
-    setSelectedId(copy.id);
-    setDraft(copy);
-    setDirty(false);
+    handleSelectRequest(copy.id);
+    showToast("已复制接口");
   };
 
   const handleDeleteRequest = async (id: string) => {
     if (!workspace) return;
     const nextRequests = workspace.requests.filter((r) => r.id !== id);
     await persistWorkspace({ ...workspace, requests: nextRequests });
-    if (selectedId === id) {
-      const nextSel = nextRequests[0] || null;
-      setSelectedId(nextSel?.id || null);
-      setDraft(nextSel);
-      setDirty(false);
-      setResponse(null);
-    }
+    setTabs((prev) => {
+      const next = prev.filter((t) => t.requestId !== id);
+      if (activeTabId && !next.some((t) => t.tabId === activeTabId)) {
+        setActiveTabId(next[0]?.tabId ?? null);
+      }
+      return next;
+    });
   };
 
   const handleExport = async () => {
     if (!workspace) return;
     try {
       const path = await save({
-        defaultPath: "myapi-export.json",
+        defaultPath: `myapi-backup-${new Date().toISOString().slice(0, 10)}.json`,
         filters: [{ name: "JSON", extensions: ["json"] }],
       });
       if (!path) return;
       await invoke("export_workspace_to_file", { path, workspace });
-      showToast("导出成功");
-    } catch (e) {
-      showToast(`导出失败: ${e}`);
+      showToast("已导出 JSON 备份");
+    } catch (err) {
+      showToast(`导出失败：${String(err)}`);
     }
   };
 
   const handleImportJson = async () => {
     if (!workspace) return;
     try {
-      const selected = await open({
+      const path = await open({
         multiple: false,
         filters: [{ name: "JSON", extensions: ["json"] }],
       });
-      if (!selected || Array.isArray(selected)) return;
-      const imported = await invoke<Workspace>("import_workspace_from_file", {
-        path: selected,
-      });
-
+      if (!path || typeof path !== "string") return;
+      const imported = normalizeWorkspace(
+        await invoke<Workspace>("import_workspace_from_file", { path })
+      );
       const existingFolderIds = new Set(workspace.folders.map((f) => f.id));
       const existingReqIds = new Set(workspace.requests.map((r) => r.id));
       const existingEnvIds = new Set(workspace.environments.map((e) => e.id));
+      const addedCount = imported.requests.filter(
+        (r) => !existingReqIds.has(r.id)
+      ).length;
 
       const merged: Workspace = {
         ...workspace,
@@ -256,13 +502,10 @@ export function App() {
           ...imported.requests.filter((r) => !existingReqIds.has(r.id)),
         ],
       };
-
       await persistWorkspace(merged);
-      showToast(
-        `导入完成：新增 ${imported.requests.filter((r) => !existingReqIds.has(r.id)).length} 个接口`
-      );
-    } catch (e) {
-      showToast(`导入失败: ${e}`);
+      showToast(`导入完成：新增 ${addedCount} 个接口`);
+    } catch (err) {
+      showToast(`导入失败：${String(err)}`);
     }
   };
 
@@ -276,17 +519,22 @@ export function App() {
 
   return (
     <div className="flex h-screen flex-col bg-slate-950 text-slate-100">
-      {/* Top toolbar */}
+      {/* Top Toolbar */}
       <header className="flex h-11 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900 px-3">
         <div className="flex items-center gap-2">
           <div className="flex h-6 w-6 items-center justify-center rounded-md bg-sky-600 text-[11px] font-bold text-white">
             M
           </div>
-          <span className="text-sm font-semibold tracking-tight">MyAPI</span>
+          <span className="text-sm font-semibold tracking-tight text-slate-100">
+            MyAPI
+          </span>
+          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+            v0.2.0
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Env selector */}
+          {/* Env switcher */}
           <div className="flex items-center gap-1 rounded-md border border-slate-800 bg-slate-950 px-2 py-1">
             <Globe className="h-3.5 w-3.5 text-emerald-400" />
             <select
@@ -329,7 +577,7 @@ export function App() {
             className="inline-flex items-center gap-1 rounded-md border border-slate-800 bg-slate-950 px-2.5 py-1 text-xs text-slate-200 hover:border-slate-700 hover:bg-slate-800"
           >
             <Upload className="h-3.5 w-3.5" />
-            导入 JSON
+            导入
           </button>
 
           <button
@@ -337,7 +585,15 @@ export function App() {
             className="inline-flex items-center gap-1 rounded-md border border-slate-800 bg-slate-950 px-2.5 py-1 text-xs text-slate-200 hover:border-slate-700 hover:bg-slate-800"
           >
             <Download className="h-3.5 w-3.5" />
-            导出 JSON
+            导出
+          </button>
+
+          <button
+            onClick={() => setShowSettingsModal(true)}
+            title="全局设置与主题"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-800 bg-slate-950 text-slate-300 hover:border-sky-500/60 hover:text-sky-400"
+          >
+            <Settings className="h-3.5 w-3.5" />
           </button>
         </div>
       </header>
@@ -345,58 +601,160 @@ export function App() {
       {/* Main body */}
       <div className="flex flex-1 min-h-0">
         <Sidebar
+          width={sidebarWidth}
           folders={workspace.folders}
           requests={workspace.requests}
           history={workspace.history}
-          selectedId={selectedId}
+          selectedId={activeTab?.requestId ?? null}
           onSelectRequest={handleSelectRequest}
           onCreateFolder={handleCreateFolder}
           onRenameFolder={handleRenameFolder}
           onDeleteFolder={handleDeleteFolder}
+          onEditFolderAuth={(folder) => {
+            setEditingFolderAuth(folder);
+            setFolderAuthDraft(
+              folder.auth ? { ...folder.auth } : createEmptyAuth("none")
+            );
+          }}
           onCreateRequest={handleCreateRequest}
           onDuplicateRequest={handleDuplicateRequest}
           onDeleteRequest={handleDeleteRequest}
           onOpenHistory={(item) => {
-            setSelectedId(null);
-            setDraft(JSON.parse(JSON.stringify(item.request)));
-            setDirty(true);
-            setResponse(null);
-            setReqError(null);
+            const tabId = uid();
+            const restoredResponse = item.response ?? null;
+            const testResults = restoredResponse
+              ? evaluateTests(item.request.tests || [], restoredResponse)
+              : [];
+            setTabs((prev) => [
+              ...prev,
+              {
+                tabId,
+                requestId: null,
+                draft: JSON.parse(JSON.stringify(item.request)),
+                dirty: true,
+                response: restoredResponse,
+                error: null,
+                testResults,
+              },
+            ]);
+            setActiveTabId(tabId);
           }}
           onClearHistory={() => persistWorkspace({ ...workspace, history: [] })}
         />
 
+        {/* Horizontal drag handle for Sidebar */}
+        <div
+          onMouseDown={handleStartSidebarResize}
+          title="拖动调整侧边栏宽度"
+          className="w-1 shrink-0 cursor-col-resize bg-transparent transition hover:bg-sky-500/60"
+        />
+
         <main className="flex flex-1 min-w-0 flex-col">
-          {draft ? (
-            <>
+          {/* Multi-Tab Bar */}
+          <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-slate-800 bg-slate-900/60 px-1.5">
+            {tabs.map((t) => {
+              const active = t.tabId === activeTabId;
+              return (
+                <div
+                  key={t.tabId}
+                  onClick={() => setActiveTabId(t.tabId)}
+                  className={`group flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-t-md border px-2.5 text-xs transition ${
+                    active
+                      ? "border-slate-800 border-b-transparent bg-slate-950 text-slate-100"
+                      : "border-transparent text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+                  }`}
+                >
+                  <span
+                    className={`font-mono text-[10px] font-bold ${METHOD_COLOR[t.draft.method]}`}
+                  >
+                    {t.draft.method}
+                  </span>
+                  <span className="truncate">{t.draft.name || "未命名"}</span>
+                  {t.dirty && (
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
+                  )}
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCloseTab(t.tabId);
+                    }}
+                    className="ml-0.5 rounded p-0.5 text-slate-500 opacity-60 hover:bg-slate-800 hover:text-slate-100 group-hover:opacity-100"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              );
+            })}
+            <button
+              onClick={() => handleCreateRequest()}
+              title="新建标签页接口"
+              className="ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-sky-400"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {activeTab ? (
+            <div ref={mainRef} className="flex flex-1 min-h-0 flex-col">
               <RequestEditor
-                request={draft}
+                request={activeTab.draft}
                 activeEnv={activeEnv}
-                dirty={dirty}
-                sending={sending}
-                onChange={(next) => {
-                  setDraft(next);
-                  setDirty(true);
-                }}
+                folderAuth={activeFolderAuth}
+                dirty={activeTab.dirty}
+                sending={sendingTabId === activeTab.tabId}
+                heightPct={splitRatio}
+                onChange={(next) =>
+                  updateTab(activeTab.tabId, (t) => ({
+                    ...t,
+                    draft: next,
+                    dirty: true,
+                  }))
+                }
                 onSave={handleSaveCurrent}
                 onSend={handleSend}
+                onOpenSnippet={() => setShowSnippetModal(true)}
               />
+
+              {/* Vertical drag handle */}
+              <div
+                onMouseDown={handleStartVerticalResize}
+                onDoubleClick={() => {
+                  setSplitRatio(50);
+                  localStorage.setItem("myapi.splitRatio", "50");
+                }}
+                title="上下拖动调整区域大小（双击重置 50/50）"
+                className="group flex h-1.5 shrink-0 cursor-row-resize items-center justify-center border-y border-slate-800 bg-slate-900/60 transition hover:bg-sky-500/40"
+              >
+                <div className="h-0.5 w-10 rounded-full bg-slate-700 group-hover:bg-sky-400" />
+              </div>
+
               <ResponseViewer
-                response={response}
-                error={reqError}
-                loading={sending}
+                response={activeTab.response}
+                error={activeTab.error}
+                loading={sendingTabId === activeTab.tabId}
+                testResults={activeTab.testResults}
+                onToast={showToast}
               />
-            </>
+            </div>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 text-xs text-slate-500">
               <div>选择左侧接口，或新建/导入一个接口开始调试</div>
-              <button
-                onClick={() => setShowCurlModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 px-3 py-1.5 text-slate-300 hover:border-sky-500 hover:text-sky-300"
-              >
-                <Terminal className="h-3.5 w-3.5" />
-                从 cURL 导入
-              </button>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => handleCreateRequest()}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-sky-600 px-3 py-1.5 text-white hover:bg-sky-500"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  新建接口
+                </button>
+                <button
+                  onClick={() => setShowCurlModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 px-3 py-1.5 text-slate-300 hover:border-sky-500 hover:text-sky-300"
+                >
+                  <Terminal className="h-3.5 w-3.5" />
+                  从 cURL 导入
+                </button>
+              </div>
             </div>
           )}
         </main>
@@ -423,12 +781,94 @@ export function App() {
               ...workspace,
               requests: [...workspace.requests, req],
             });
-            setSelectedId(req.id);
-            setDraft(req);
-            setDirty(false);
+            const tabId = uid();
+            setTabs((prev) => [
+              ...prev,
+              {
+                tabId,
+                requestId: req.id,
+                draft: req,
+                dirty: false,
+                response: null,
+                error: null,
+                testResults: [],
+              },
+            ]);
+            setActiveTabId(tabId);
             showToast("已从 cURL 导入");
           }}
         />
+      )}
+
+      {showSettingsModal && (
+        <SettingsModal
+          settings={workspace.settings}
+          onClose={() => setShowSettingsModal(false)}
+          onSave={(settings) => {
+            persistWorkspace({ ...workspace, settings });
+            applyTheme(settings);
+            showToast("全局设置已保存");
+          }}
+        />
+      )}
+
+      {showSnippetModal && activeTab && (
+        <CodeSnippetModal
+          request={activeTab.draft}
+          activeEnv={activeEnv}
+          folderAuth={activeFolderAuth}
+          onClose={() => setShowSnippetModal(false)}
+        />
+      )}
+
+      {editingFolderAuth && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="flex w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+              <h2 className="text-sm font-semibold text-slate-100">
+                分组 Auth：{editingFolderAuth.name}
+              </h2>
+              <button
+                onClick={() => setEditingFolderAuth(null)}
+                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-4">
+              <AuthEditor
+                auth={folderAuthDraft}
+                allowInherit={false}
+                onChange={setFolderAuthDraft}
+              />
+            </div>
+            <div className="flex justify-end gap-2 border-t border-slate-800 px-4 py-3">
+              <button
+                onClick={() => setEditingFolderAuth(null)}
+                className="rounded-md border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                取消
+              </button>
+              <button
+                onClick={() => {
+                  persistWorkspace({
+                    ...workspace,
+                    folders: workspace.folders.map((f) =>
+                      f.id === editingFolderAuth.id
+                        ? { ...f, auth: folderAuthDraft }
+                        : f
+                    ),
+                  });
+                  setEditingFolderAuth(null);
+                  showToast("分组 Auth 已保存");
+                }}
+                className="rounded-md bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-500"
+              >
+                保存
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {toast && (

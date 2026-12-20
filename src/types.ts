@@ -7,8 +7,17 @@ export type HttpMethod =
   | "HEAD"
   | "OPTIONS";
 
-export type BodyType = "none" | "json" | "text" | "urlencoded";
-export type AuthType = "none" | "bearer" | "basic";
+export type BodyType =
+  | "none"
+  | "json"
+  | "text"
+  | "urlencoded"
+  | "multipart"
+  | "binary";
+
+export type AuthType = "none" | "inherit" | "apikey" | "bearer" | "basic";
+
+export type ThemeMode = "dark" | "light" | "system";
 
 export interface KeyValue {
   id: string;
@@ -17,11 +26,43 @@ export interface KeyValue {
   enabled: boolean;
 }
 
+export interface FormField {
+  id: string;
+  key: string;
+  value: string;
+  fieldType: "text" | "file";
+  filePath: string;
+  enabled: boolean;
+}
+
+export type TestTarget = "status" | "duration" | "body" | "jsonPath";
+export type TestOperator = "eq" | "neq" | "gt" | "lt" | "contains" | "exists";
+
+export interface TestRule {
+  id: string;
+  enabled: boolean;
+  target: TestTarget;
+  property: string;
+  operator: TestOperator;
+  expected: string;
+}
+
+export interface TestResult {
+  ruleId: string;
+  label: string;
+  passed: boolean;
+  actual: string;
+  message: string;
+}
+
 export interface AuthConfig {
   type: AuthType;
   token: string;
   username: string;
   password: string;
+  apiKey: string;
+  apiValue: string;
+  addTo: "header" | "query";
 }
 
 export interface RequestSettings {
@@ -30,10 +71,19 @@ export interface RequestSettings {
   followRedirects: boolean;
 }
 
+export interface GlobalSettings {
+  theme: ThemeMode;
+  fontSize: number;
+  defaultTimeoutMs: number;
+  defaultIgnoreSsl: boolean;
+  defaultFollowRedirects: boolean;
+}
+
 export interface Folder {
   id: string;
   name: string;
   createdAt: string;
+  auth?: AuthConfig | null;
 }
 
 export interface ApiRequest {
@@ -48,6 +98,9 @@ export interface ApiRequest {
   bodyType: BodyType;
   body: string;
   formData: KeyValue[];
+  multipartData: FormField[];
+  binaryPath: string;
+  tests: TestRule[];
   settings: RequestSettings;
   updatedAt: string;
 }
@@ -64,11 +117,13 @@ export interface HistoryItem {
   status: number;
   durationMs: number;
   sentAt: string;
+  response?: HttpResponseOutput | null;
 }
 
 export interface Workspace {
   version: number;
   activeEnvId: string | null;
+  settings: GlobalSettings;
   environments: Environment[];
   folders: Folder[];
   requests: ApiRequest[];
@@ -84,6 +139,8 @@ export interface HttpResponseOutput {
   body: string;
   finalUrl: string;
   isJson: boolean;
+  contentType: string;
+  bodyBase64?: string | null;
 }
 
 export const HTTP_METHODS: HttpMethod[] = [
@@ -106,6 +163,14 @@ export const METHOD_COLOR: Record<HttpMethod, string> = {
   OPTIONS: "text-slate-400",
 };
 
+export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
+  theme: "dark",
+  fontSize: 12,
+  defaultTimeoutMs: 30000,
+  defaultIgnoreSsl: false,
+  defaultFollowRedirects: true,
+};
+
 export function uid(): string {
   return crypto.randomUUID
     ? crypto.randomUUID()
@@ -116,7 +181,45 @@ export function createEmptyKV(): KeyValue {
   return { id: uid(), key: "", value: "", enabled: true };
 }
 
-export function createNewRequest(folderId: string, name = "新建接口"): ApiRequest {
+export function createEmptyAuth(type: AuthType = "none"): AuthConfig {
+  return {
+    type,
+    token: "",
+    username: "",
+    password: "",
+    apiKey: "",
+    apiValue: "",
+    addTo: "header",
+  };
+}
+
+export function createEmptyFormField(fieldType: "text" | "file" = "text"): FormField {
+  return {
+    id: uid(),
+    key: "",
+    value: "",
+    fieldType,
+    filePath: "",
+    enabled: true,
+  };
+}
+
+export function createEmptyTestRule(): TestRule {
+  return {
+    id: uid(),
+    enabled: true,
+    target: "status",
+    property: "",
+    operator: "eq",
+    expected: "200",
+  };
+}
+
+export function createNewRequest(
+  folderId: string,
+  name = "新建接口",
+  defaults?: Partial<GlobalSettings>
+): ApiRequest {
   return {
     id: uid(),
     folderId,
@@ -125,14 +228,17 @@ export function createNewRequest(folderId: string, name = "新建接口"): ApiRe
     url: "{{baseUrl}}/",
     params: [],
     headers: [],
-    auth: { type: "none", token: "", username: "", password: "" },
+    auth: createEmptyAuth("none"),
     bodyType: "none",
     body: "",
     formData: [],
+    multipartData: [],
+    binaryPath: "",
+    tests: [],
     settings: {
-      timeoutMs: 30000,
-      ignoreSsl: false,
-      followRedirects: true,
+      timeoutMs: defaults?.defaultTimeoutMs ?? 30000,
+      ignoreSsl: defaults?.defaultIgnoreSsl ?? false,
+      followRedirects: defaults?.defaultFollowRedirects ?? true,
     },
     updatedAt: new Date().toISOString(),
   };

@@ -9,11 +9,13 @@ import {
   Pencil,
   Plus,
   Search,
+  Shield,
   Trash2,
 } from "lucide-react";
 import { ApiRequest, Folder, HistoryItem, METHOD_COLOR } from "../types";
 
 interface Props {
+  width: number;
   folders: Folder[];
   requests: ApiRequest[];
   history: HistoryItem[];
@@ -22,6 +24,7 @@ interface Props {
   onCreateFolder: (name: string) => void;
   onRenameFolder: (id: string, name: string) => void;
   onDeleteFolder: (id: string) => void;
+  onEditFolderAuth: (folder: Folder) => void;
   onCreateRequest: (folderId: string) => void;
   onDuplicateRequest: (id: string) => void;
   onDeleteRequest: (id: string) => void;
@@ -30,6 +33,7 @@ interface Props {
 }
 
 export const Sidebar: React.FC<Props> = ({
+  width,
   folders,
   requests,
   history,
@@ -38,6 +42,7 @@ export const Sidebar: React.FC<Props> = ({
   onCreateFolder,
   onRenameFolder,
   onDeleteFolder,
+  onEditFolderAuth,
   onCreateRequest,
   onDuplicateRequest,
   onDeleteRequest,
@@ -91,7 +96,10 @@ export const Sidebar: React.FC<Props> = ({
   );
 
   return (
-    <aside className="flex w-72 shrink-0 flex-col border-r border-slate-800 bg-slate-900/60">
+    <aside
+      className="flex shrink-0 flex-col border-r border-slate-800 bg-slate-900/60"
+      style={{ width }}
+    >
       <div className="flex border-b border-slate-800 p-1.5 gap-1">
         <button
           onClick={() => setTab("collections")}
@@ -188,6 +196,17 @@ export const Sidebar: React.FC<Props> = ({
                       </span>
                     )}
                     <div className="flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
+                      <button
+                        onClick={() => onEditFolderAuth(folder)}
+                        title="设置分组 Auth"
+                        className={`rounded p-0.5 hover:bg-slate-700 ${
+                          folder.auth && folder.auth.type !== "none"
+                            ? "text-sky-400"
+                            : "text-slate-400 hover:text-sky-400"
+                        }`}
+                      >
+                        <Shield className="h-3 w-3" />
+                      </button>
                       <button
                         onClick={() => onCreateRequest(folder.id)}
                         title="新建接口"
